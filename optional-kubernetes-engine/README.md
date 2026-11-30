@@ -45,7 +45,7 @@ Alternatively, you can use make:
 
 ## Update config.py
 
-Modify config.py and enter your Cloud Project ID into the `PROJECT_ID` and `CLOUD_STORAGE_BUCKET` field. The remaining configuration values are only needed if you wish to use a different database or if you wish to enable log-in via oauth2, which requires a domain name.
+Take a look at config.py and set your Cloud Project ID `PROJECT_ID` and `CLOUD_STORAGE_BUCKET` environment variables using `export GOOGLE_CLOUD_PROJECT='your-project-id'`. The remaining configuration values are only needed if you wish to use a different database or if you wish to enable log-in via oauth2, which requires a domain name.
 
 ## Build the bookshelf container
 
