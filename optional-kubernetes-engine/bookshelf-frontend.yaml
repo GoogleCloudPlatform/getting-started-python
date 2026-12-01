@@ -51,6 +51,14 @@ spec:
         env:
         - name: PROCESSES
           value: bookshelf
+        # Flask signs session cookies with this key. It is read from a
+        # Kubernetes Secret so that it is never stored in source code. See the
+        # README for how to create the secret.
+        - name: FLASK_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: bookshelf-secrets
+              key: flask-secret-key
         # The bookshelf process listens on port 8080 for web traffic by default.
         ports:
         - name: http-server
