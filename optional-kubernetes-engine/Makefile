@@ -28,6 +28,11 @@ template:
 	sed -i ".tmpl" "s/\[GCLOUD_PROJECT\]/$(GCLOUD_PROJECT)/g" bookshelf-frontend.yaml
 	sed -i ".tmpl" "s/\[GCLOUD_PROJECT\]/$(GCLOUD_PROJECT)/g" bookshelf-worker.yaml
 
+.PHONY: create-secret
+create-secret:
+	kubectl create secret generic bookshelf-secrets \
+		--from-literal=flask-secret-key="$$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+
 .PHONY: create-service
 create-service:
 	kubectl create -f bookshelf-service.yaml
@@ -41,7 +46,7 @@ deploy-worker: push template
 	kubectl create -f bookshelf-worker.yaml
 
 .PHONY: deploy
-deploy: deploy-frontend deploy-worker create-service
+deploy: create-secret deploy-frontend deploy-worker create-service
 
 .PHONY: delete
 delete:

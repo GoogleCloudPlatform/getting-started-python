@@ -47,6 +47,21 @@ Alternatively, you can use make:
 
 Modify config.py and enter your Cloud Project ID into the `PROJECT_ID` and `CLOUD_STORAGE_BUCKET` field. The remaining configuration values are only needed if you wish to use a different database or if you wish to enable log-in via oauth2, which requires a domain name.
 
+## Create the session secret key
+
+The application signs session cookies with a secret key that it reads from the `FLASK_SECRET_KEY` environment variable. The key is not stored in the source code, and the application does not start without it. Generate a random key and store it in a Kubernetes Secret, which the frontend and worker manifests reference:
+
+    kubectl create secret generic bookshelf-secrets \
+        --from-literal=flask-secret-key="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+
+Alternatively, you can use make:
+
+    make create-secret
+
+To run the application locally, set the variable in your shell first:
+
+    export FLASK_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+
 ## Build the bookshelf container
 
 Before the application can be deployed to Kubernetes Engine, you will need build and push the image to [Google Container Registry](https://cloud.google.com/container-registry/).
