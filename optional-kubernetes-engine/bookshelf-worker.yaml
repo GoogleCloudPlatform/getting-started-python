@@ -51,3 +51,11 @@ spec:
         env:
         - name: PROCESSES
           value: worker
+        # The worker loads the same config module as the frontend, which
+        # requires this key. It is read from a Kubernetes Secret so that it is
+        # never stored in source code. See the README for how to create it.
+        - name: FLASK_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: bookshelf-secrets
+              key: flask-secret-key

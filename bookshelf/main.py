@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import logging
+import os
+import secrets
 
 import firestore
 from flask import current_app, flash, Flask, Markup, redirect, render_template
@@ -45,8 +47,14 @@ def upload_image_file(img):
 
 
 app = Flask(__name__)
+# Flask signs session cookies with SECRET_KEY, so it must never be a value
+# published in source code. Set the FLASK_SECRET_KEY environment variable to
+# a long random value shared by every instance of the app. If it isn't set,
+# a random key is generated for this process only: sessions (used here for
+# flashed messages) then don't survive restarts and aren't shared between
+# instances.
 app.config.update(
-    SECRET_KEY='secret',
+    SECRET_KEY=os.environ.get('FLASK_SECRET_KEY') or secrets.token_hex(32),
     MAX_CONTENT_LENGTH=8 * 1024 * 1024,
     ALLOWED_EXTENSIONS=set(['png', 'jpg', 'jpeg', 'gif'])
 )
