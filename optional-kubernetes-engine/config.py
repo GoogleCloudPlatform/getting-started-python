@@ -20,8 +20,11 @@ You can create and manage projects at https://console.developers.google.com
 
 import os
 
-# The secret key is used by Flask to encrypt session cookies.
-SECRET_KEY = 'secret'
+# The secret key is used by Flask to sign session cookies. It must be a strong
+# random value supplied through the FLASK_SECRET_KEY environment variable.
+# There is intentionally no default: a hardcoded or predictable key lets
+# anyone forge session cookies.
+SECRET_KEY = os.environ['FLASK_SECRET_KEY']
 
 # There are three different ways to store the data in the application.
 # You can choose 'datastore', 'cloudsql', or 'mongodb'. Be sure to
