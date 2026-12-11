@@ -4,8 +4,5 @@
     "group:all",
     ":preserveSemverRanges",
     ":disableDependencyDashboard"
-  ],
-  "ignorePaths": [
-    "optional-kubernetes-engine"
   ]
 }
