@@ -16,18 +16,20 @@ name: CI Python
 
 # This workflow covers only the samples listed in SAMPLES. To add a
 # sample, add its directory to both path lists and to SAMPLES, and add its
-# test files to CREDENTIAL_FREE_TESTS.
+# test files to CREDENTIAL_FREE_TESTS. The steps are in .github/scripts.
 on:
   pull_request:
     paths:
       - "bookshelf/**"
       - "pytest.ini"
+      - ".github/scripts/**"
       - ".github/workflows/ci-python.yml"
   push:
     branches: [main]
     paths:
       - "bookshelf/**"
       - "pytest.ini"
+      - ".github/scripts/**"
       - ".github/workflows/ci-python.yml"
 
 permissions: {}
@@ -45,8 +47,8 @@ env:
   FLAKE8_VERSION: "7.5.0"
   FLAKE8_IMPORT_ORDER_VERSION: "0.19.2"
   PYTEST_VERSION: "9.2.0"
-  # Sample directories that this workflow covers, separated by spaces. Do not
-  # use names with spaces or wildcards in these two lists.
+  # Sample directories that this workflow covers, separated by spaces. Names
+  # in these two lists cannot contain spaces.
   SAMPLES: >-
     bookshelf
   # Test files in those samples that run without Google Cloud credentials,
@@ -73,14 +75,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Lint with flake8
-        run: |
-          set -euo pipefail
-          python -m pip install --quiet \
-            "flake8==$FLAKE8_VERSION" \
-            "flake8-import-order==$FLAKE8_IMPORT_ORDER_VERSION"
-          # The same flake8 options as the lint session in noxfile.py.
-          # shellcheck disable=SC2086
-          flake8 --exclude=env,.nox,._config.py,.tox --import-order-style=google $SAMPLES
+        run: .github/scripts/lint-samples.sh
 
   test:
     name: Test (no credentials)
@@ -100,43 +95,4 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Run the tests that need no credentials
-        run: |
-          set -euo pipefail
-          ran=0
-          failed=0
-          for test in $CREDENTIAL_FREE_TESTS; do
-            if [ ! -f "$test" ]; then
-              echo "::error::$test is listed in CREDENTIAL_FREE_TESTS but does not exist."
-              failed=1
-              continue
-            fi
-            dir="$(dirname "$test")"
-            echo "::group::$test"
-            # Each test file gets a new virtual environment with its sample's
-            # own requirements, as a reader would install them.
-            python -m venv --clear "$RUNNER_TEMP/venv"
-            "$RUNNER_TEMP/venv/bin/pip" install --quiet -r "$dir/requirements.txt" "pytest==$PYTEST_VERSION"
-            if ! (cd "$dir" && PYTHONPATH=. "$RUNNER_TEMP/venv/bin/python" -m pytest -p no:cacheprovider "$(basename "$test")"); then
-              failed=1
-            fi
-            echo "::endgroup::"
-            ran=$((ran + 1))
-          done
-          echo "Test files run: $ran"
-          if [ "$ran" -eq 0 ]; then
-            echo "::error::No test files ran."
-            exit 1
-          fi
-          exit "$failed"
-
-      - name: List the tests in these samples that were not run
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          # shellcheck disable=SC2086
-          find $SAMPLES -name "*_test.py" | sort | while read -r test; do
-            case " $CREDENTIAL_FREE_TESTS " in
-              *" $test "*) ;;
-              *) echo "::notice::Not run, not listed in CREDENTIAL_FREE_TESTS: $test" ;;
-            esac
-          done
+        run: .github/scripts/test-samples.sh
