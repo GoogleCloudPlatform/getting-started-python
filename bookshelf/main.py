@@ -149,10 +149,9 @@ def server_error(e):
     client = error_reporting.Client()
     client.report_exception(
         http_context=error_reporting.build_flask_context(request))
-    return """
-    An internal error occurred: <pre>{}</pre>
-    See logs for full stacktrace.
-    """.format(e), 500
+    # The response leaves out the exception. Its text can include request
+    # data, and the page is served as HTML. Error Reporting has the details.
+    return 'An internal error occurred. See logs for full stacktrace.', 500
 
 
 # This is only used when running locally. When running live, gunicorn runs
