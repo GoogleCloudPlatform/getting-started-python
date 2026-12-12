@@ -12,18 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import logging
-import os
+import json
 import re
-import secrets
+import sys
+import traceback
 from urllib.parse import urlsplit
 
 import firestore
-from flask import flash, Flask, redirect, render_template
-from flask import request, Response
-from google.cloud import error_reporting
-import google.cloud.logging
-from markupsafe import Markup
+from flask import Flask, redirect, render_template, request, Response
 import storage
 
 # The number of books on one page of the list.
@@ -47,28 +43,13 @@ BOOK_ID = re.compile(r'[A-Za-z0-9]{1,1500}')
 SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS')
 
 app = Flask(__name__)
-# Flask signs session cookies with SECRET_KEY, so it must never be a value
-# published in source code. Set the FLASK_SECRET_KEY environment variable to
-# a long random value shared by every instance of the app. If it isn't set,
-# a random key is generated for this process only: sessions (used here for
-# flashed messages) then don't survive restarts and aren't shared between
-# instances.
-app.config.update(
-    SECRET_KEY=os.environ.get('FLASK_SECRET_KEY') or secrets.token_hex(32),
-    # Refuse a request that says it is larger than this, before reading
-    # it.
-    MAX_CONTENT_LENGTH=8 * 1024 * 1024,
-)
 
-app.debug = False
-app.testing = False
+# Refuse a request that says it is larger than this, before reading it.
+app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
 
-# Configure logging
-if not app.testing:
-    logging.basicConfig(level=logging.INFO)
-    client = google.cloud.logging.Client()
-    # Attaches a Google Stackdriver logging handler to the root logger
-    client.setup_logging()
+# Answer every unhandled exception with the 500 handler in this file, also
+# when Flask runs in debug mode, so that no response has an exception's text.
+app.config['PROPAGATE_EXCEPTIONS'] = False
 
 
 class InvalidForm(ValueError):
@@ -78,6 +59,16 @@ class InvalidForm(ValueError):
 def text(message: str, status: int) -> Response:
     """Returns a plain text response."""
     return Response(message, status=status, mimetype='text/plain')
+
+
+def write_log(severity: str, message: str, **fields) -> None:
+    """Writes one entry to Cloud Logging.
+
+    Cloud Run sends each line written to stderr to Cloud Logging, and reads
+    the severity and message from a line that is a JSON object.
+    """
+    entry = {'severity': severity, 'message': message, **fields}
+    print(json.dumps(entry), file=sys.stderr, flush=True)
 
 
 def is_from_this_site() -> bool:
@@ -283,25 +274,38 @@ def delete(book_id: str):
 
 @app.route('/logs')
 def logs():
-    logging.info('Hey, you triggered a custom log entry. Good job!')
-    flash(Markup('''You triggered a custom log entry. You can view it in the
-        <a href="https://console.cloud.google.com/logs">Cloud Console</a>'''))
+    """Writes an entry of severity NOTICE to Cloud Logging."""
+    write_log('NOTICE', 'Hey, you triggered a custom log entry. Good job!')
     return redirect('/')
 
 
 @app.route('/errors')
 def errors():
+    """Raises an exception, to show how errors are reported."""
     raise Exception('This is an intentional exception.')
 
 
-# Add an error handler that reports exceptions to Stackdriver Error
-# Reporting. Note that this error handler is only used when debug
-# is False
 @app.errorhandler(500)
 def server_error(e):
-    client = error_reporting.Client()
-    client.report_exception(
-        http_context=error_reporting.build_flask_context(request))
+    """Reports an unexpected exception to Error Reporting.
+
+    A log entry with this "@type" field and a stack trace in its message is
+    an error report.
+    """
+    # Flask passes an unhandled exception wrapped in an InternalServerError.
+    error = getattr(e, 'original_exception', None) or e
+    stack_trace = ''.join(traceback.format_exception(error))
+    write_log(
+        'ERROR',
+        stack_trace,
+        **{
+            '@type': 'type.googleapis.com/google.devtools.'
+                     'clouderrorreporting.v1beta1.ReportedErrorEvent',
+            'context': {
+                'httpRequest': {'method': request.method, 'url': request.url},
+            },
+        })
+
     # The response leaves out the exception. Its text can include request
     # data, and the page is served as HTML. Error Reporting has the details.
     return 'An internal error occurred. See logs for full stacktrace.', 500
@@ -310,4 +314,4 @@ def server_error(e):
 # This is only used when running locally. When running live, gunicorn runs
 # the application.
 if __name__ == '__main__':
-    app.run(host='127.0.0.1', port=8080, debug=True)
+    app.run(host='127.0.0.1', port=8080)
