@@ -36,13 +36,11 @@
 
 <div class="media">
   {# [START book_image] #}
+  {% if book.image_object_name %}
   <div class="media-left">
-    {% if book.image_object_name %}
-      <img class="book-image" src="/books/{{book.id}}/image">
-    {% else %}
-      <img class="book-image" src="https://placekitten.com/g/128/192">
-    {% endif %}
+    <img class="book-image" src="/books/{{book.id}}/image">
   </div>
+  {% endif %}
   {# [END book_image] #}
   <div class="media-body">
     <h4 class="book-title">

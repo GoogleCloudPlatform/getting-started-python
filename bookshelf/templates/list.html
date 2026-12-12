@@ -27,13 +27,11 @@
 {% for book in books %}
 <div class="media">
   <a href="/books/{{book.id}}">
+    {% if book.image_object_name %}
     <div class="media-left">
-      {% if book.image_object_name %}
-        <img src="/books/{{book.id}}/image">
-      {% else %}
-        <img src="https://placekitten.com/g/128/192">
-      {% endif %}
+      <img src="/books/{{book.id}}/image">
     </div>
+    {% endif %}
     <div class="media-body">
       <h4>{{book.title}}</h4>
       <p>{{book.author}}</p>
