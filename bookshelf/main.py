@@ -18,7 +18,7 @@ import re
 import secrets
 
 import firestore
-from flask import current_app, flash, Flask, redirect, render_template
+from flask import flash, Flask, redirect, render_template
 from flask import request, Response
 from google.cloud import error_reporting
 import google.cloud.logging
@@ -33,29 +33,6 @@ PAGE_SIZE = 10
 # that Firestore would refuse, out of document paths.
 BOOK_ID = re.compile(r'[A-Za-z0-9]{1,1500}')
 
-
-# [START upload_image_file]
-def upload_image_file(img):
-    """
-    Upload the user-uploaded file to Google Cloud Storage and retrieve its
-    publicly-accessible URL.
-    """
-    if not img:
-        return None
-
-    public_url = storage.upload_file(
-        img.read(),
-        img.filename,
-        img.content_type
-    )
-
-    current_app.logger.info(
-        'Uploaded file %s as %s.', img.filename, public_url)
-
-    return public_url
-# [END upload_image_file]
-
-
 app = Flask(__name__)
 # Flask signs session cookies with SECRET_KEY, so it must never be a value
 # published in source code. Set the FLASK_SECRET_KEY environment variable to
@@ -65,8 +42,9 @@ app = Flask(__name__)
 # instances.
 app.config.update(
     SECRET_KEY=os.environ.get('FLASK_SECRET_KEY') or secrets.token_hex(32),
+    # Refuse a request that says it is larger than this, before reading
+    # it.
     MAX_CONTENT_LENGTH=8 * 1024 * 1024,
-    ALLOWED_EXTENSIONS=set(['png', 'jpg', 'jpeg', 'gif'])
 )
 
 app.debug = False
@@ -90,6 +68,25 @@ def find_book(book_id: str) -> dict | None:
     if not BOOK_ID.fullmatch(book_id):
         return None
     return firestore.read(book_id)
+
+
+# [START upload_image_file]
+def upload_image_file() -> str | None:
+    """Stores the uploaded cover image in Cloud Storage.
+
+    Returns the name of the new object, or None if the visitor did not
+    choose a file.
+    """
+    img = request.files.get('image')
+    if not img:
+        return None
+
+    # Read one byte more than the limit, so that a file that is too large is
+    # refused without reading the rest of it.
+    contents = img.read(storage.MAX_BYTES + 1)
+
+    return storage.upload_file(contents)
+# [END upload_image_file]
 
 
 @app.route('/')
@@ -116,21 +113,38 @@ def view(book_id: str):
     return render_template('view.html', book=book)
 
 
+@app.route('/books/<book_id>/image')
+def image(book_id: str):
+    """Sends a book's cover image from Cloud Storage to the browser."""
+    # Send only an object that the app stored as a cover. A book that names
+    # some other object does not make that object readable.
+    book = find_book(book_id)
+    object_name = book[firestore.COVER_FIELD] if book else None
+    contents = storage.read_file(object_name) if object_name else None
+    if contents is None:
+        return text('Image not found.', 404)
+
+    response = Response(contents, mimetype=storage.content_type(object_name))
+    # Tell the browser to treat the response as this image type only.
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
 @app.route('/books/add', methods=['GET', 'POST'])
 def add():
     if request.method == 'POST':
         data = request.form.to_dict(flat=True)
+        try:
+            object_name = upload_image_file()
+        except storage.InvalidUpload as e:
+            return text(str(e), 400)
 
         # Store every book field, so that each book document has the same
         # shape.
         for field in firestore.TEXT_FIELDS:
             data.setdefault(field, '')
-
-        # If an image was uploaded, update the data to point to the new image.
-        image_url = upload_image_file(request.files.get('image'))
-
-        if image_url:
-            data['imageUrl'] = image_url
+        if object_name:
+            data[firestore.COVER_FIELD] = object_name
 
         book_id = firestore.create(data)
 
@@ -147,15 +161,20 @@ def edit(book_id: str):
 
     if request.method == 'POST':
         data = request.form.to_dict(flat=True)
+        try:
+            object_name = upload_image_file()
+        except storage.InvalidUpload as e:
+            return text(str(e), 400)
 
-        # If an image was uploaded, update the data to point to the new image.
-        image_url = upload_image_file(request.files.get('image'))
-
-        if image_url:
-            data['imageUrl'] = image_url
+        if object_name:
+            data[firestore.COVER_FIELD] = object_name
 
         # Fields missing from the form keep their stored values.
         firestore.update(book['id'], data)
+
+        # After a new cover is stored, no book refers to the previous one.
+        if object_name and book[firestore.COVER_FIELD]:
+            storage.delete_file(book[firestore.COVER_FIELD])
 
         return redirect(f"/books/{book['id']}")
 
@@ -164,11 +183,17 @@ def edit(book_id: str):
 
 @app.route('/books/<book_id>/delete')
 def delete(book_id: str):
+    """Deletes a book and its cover image."""
     book = find_book(book_id)
     if book is None:
         return text('Book not found.', 404)
 
     firestore.delete(book['id'])
+
+    # Delete only the object that the app stored for this book.
+    if book[firestore.COVER_FIELD]:
+        storage.delete_file(book[firestore.COVER_FIELD])
+
     return redirect('/')
 
 

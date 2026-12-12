@@ -4,3 +4,4 @@ google-cloud-storage==3.18.1
 google-cloud-error-reporting==1.17.0
 google-cloud-logging==3.17.3
 gunicorn==27.0.1
+google-api-core==2.46.1

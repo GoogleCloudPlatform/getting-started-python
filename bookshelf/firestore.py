@@ -29,6 +29,9 @@ COLLECTION_NAME = os.environ.get('FIRESTORE_COLLECTION') or 'books'
 # The fields of a book document that hold text.
 TEXT_FIELDS = ('title', 'author', 'published_date', 'description')
 
+# The field that holds the name of the cover image's object.
+COVER_FIELD = 'image_object_name'
+
 
 def _collection() -> firestore.CollectionReference:
     db = firestore.Client(project=PROJECT_ID, database=DATABASE_ID)
@@ -43,10 +46,12 @@ def document_to_dict(doc: firestore.DocumentSnapshot) -> dict | None:
     # A document only has the fields that were written to it, so fall back
     # when a field is missing or is not text.
     data = doc.to_dict()
-    book = {'id': doc.id, 'imageUrl': data.get('imageUrl')}
+    book = {'id': doc.id}
     for field in TEXT_FIELDS:
         value = data.get(field)
         book[field] = value if isinstance(value, str) else ''
+    cover = data.get(COVER_FIELD)
+    book[COVER_FIELD] = cover if isinstance(cover, str) and cover else None
     return book
 
 

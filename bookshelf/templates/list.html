@@ -34,8 +34,8 @@
 <div class="media">
   <a href="/books/{{book.id}}">
     <div class="media-left">
-      {% if book.imageUrl %}
-        <img src="{{book.imageUrl}}">
+      {% if book.image_object_name %}
+        <img src="/books/{{book.id}}/image">
       {% else %}
         <img src="https://placekitten.com/g/128/192">
       {% endif %}
