@@ -12,6 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# NOTE: This is a demo app for a tutorial, not a production app. It has no
+# sign-in, so anyone who can reach it can add, change, and delete books.
+# Deploy it so that only you can reach it. A production app would also need
+# user accounts, permissions, and limits on how much each user can upload.
+
 import json
 import re
 import sys
