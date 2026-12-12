@@ -28,6 +28,15 @@ import storage
 # The number of books on one page of the list.
 PAGE_SIZE = 10
 
+# The fields a visitor can set from the form, and the longest value each one
+# accepts, in bytes.
+FIELD_LIMITS = {
+    'title': 200,
+    'author': 200,
+    'published_date': 100,
+    'description': 5000,
+}
+
 # Firestore generates document IDs from letters and digits, and accepts IDs
 # of up to 1,500 bytes. Matching that here keeps other characters, and IDs
 # that Firestore would refuse, out of document paths.
@@ -58,6 +67,10 @@ if not app.testing:
     client.setup_logging()
 
 
+class InvalidForm(ValueError):
+    """A submitted form that has something other than the book fields."""
+
+
 def text(message: str, status: int) -> Response:
     """Returns a plain text response."""
     return Response(message, status=status, mimetype='text/plain')
@@ -68,6 +81,26 @@ def find_book(book_id: str) -> dict | None:
     if not BOOK_ID.fullmatch(book_id):
         return None
     return firestore.read(book_id)
+
+
+def book_fields() -> dict[str, str]:
+    """Returns the book fields in the submitted form.
+
+    Only the fields of the form are accepted, and only as text. This keeps a
+    visitor from setting fields that the app manages, such as the name of the
+    cover's object.
+
+    Raises:
+        InvalidForm: If the form has anything else.
+    """
+    fields = {}
+    for name, values in request.form.lists():
+        if name not in FIELD_LIMITS or len(values) != 1:
+            raise InvalidForm('Unsupported form field.')
+        if len(values[0].encode('utf-8')) > FIELD_LIMITS[name]:
+            raise InvalidForm('A form field is too long.')
+        fields[name] = values[0]
+    return fields
 
 
 # [START upload_image_file]
@@ -133,10 +166,10 @@ def image(book_id: str):
 @app.route('/books/add', methods=['GET', 'POST'])
 def add():
     if request.method == 'POST':
-        data = request.form.to_dict(flat=True)
         try:
+            data = book_fields()
             object_name = upload_image_file()
-        except storage.InvalidUpload as e:
+        except (InvalidForm, storage.InvalidUpload) as e:
             return text(str(e), 400)
 
         # Store every book field, so that each book document has the same
@@ -160,10 +193,10 @@ def edit(book_id: str):
         return text('Book not found.', 404)
 
     if request.method == 'POST':
-        data = request.form.to_dict(flat=True)
         try:
+            data = book_fields()
             object_name = upload_image_file()
-        except storage.InvalidUpload as e:
+        except (InvalidForm, storage.InvalidUpload) as e:
             return text(str(e), 400)
 
         if object_name:
