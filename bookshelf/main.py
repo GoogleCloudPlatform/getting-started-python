@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import secrets
+from urllib.parse import urlsplit
 
 import firestore
 from flask import flash, Flask, redirect, render_template
@@ -41,6 +42,9 @@ FIELD_LIMITS = {
 # of up to 1,500 bytes. Matching that here keeps other characters, and IDs
 # that Firestore would refuse, out of document paths.
 BOOK_ID = re.compile(r'[A-Za-z0-9]{1,1500}')
+
+# Request methods that only read data.
+SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS')
 
 app = Flask(__name__)
 # Flask signs session cookies with SECRET_KEY, so it must never be a value
@@ -74,6 +78,53 @@ class InvalidForm(ValueError):
 def text(message: str, status: int) -> Response:
     """Returns a plain text response."""
     return Response(message, status=status, mimetype='text/plain')
+
+
+def is_from_this_site() -> bool:
+    """Returns whether the current request was sent by this app's own pages.
+
+    Browsers say where a request came from in the Sec-Fetch-Site and Origin
+    headers, and a web page cannot change those headers. The check needs no
+    session, cookie, or secret.
+    """
+    # Current browsers send Sec-Fetch-Site. "same-origin" is a page of this
+    # app, and "none" is the visitor (an address typed, a bookmark).
+    site = request.headers.get('Sec-Fetch-Site', '')
+    if site:
+        return site in ('same-origin', 'none')
+
+    # Older browsers send only Origin. A request with neither header is not
+    # from a browser (for example, curl), so it is not a forgery.
+    origin = request.headers.get('Origin', '')
+    if not origin:
+        return True
+
+    # Compare the host and port of the sending page with the host and port
+    # that the request was sent to.
+    try:
+        parts = urlsplit(origin)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if ':' in host:
+        # An IPv6 address is in brackets in the Host header.
+        host = f'[{host}]'
+    origin_host = f'{host}:{port}' if port else host
+    return origin_host.lower() == request.headers.get('Host', '').lower()
+
+
+@app.before_request
+def refuse_cross_site_requests():
+    """Refuses requests that change data when another website sent them.
+
+    Without this check, a page on any website could submit the app's forms
+    from a visitor's browser (cross-site request forgery).
+    """
+    if request.method in SAFE_METHODS or is_from_this_site():
+        return None
+    return text('Cross-site request refused.', 403)
 
 
 def find_book(book_id: str) -> dict | None:
@@ -214,7 +265,7 @@ def edit(book_id: str):
     return render_template('form.html', action='Edit', book=book)
 
 
-@app.route('/books/<book_id>/delete')
+@app.route('/books/<book_id>/delete', methods=['POST'])
 def delete(book_id: str):
     """Deletes a book and its cover image."""
     book = find_book(book_id)
@@ -227,7 +278,7 @@ def delete(book_id: str):
     if book[firestore.COVER_FIELD]:
         storage.delete_file(book[firestore.COVER_FIELD])
 
-    return redirect('/')
+    return redirect('/', code=303)
 
 
 @app.route('/logs')

@@ -20,16 +20,19 @@
 
 <h3>Book</h3>
 
-<div class="btn-group">
-  <a href="/books/{{book.id}}/edit" class="btn btn-primary btn-sm">
-    <i class="glyphicon glyphicon-edit"></i>
-    Edit book
-  </a>
-  <a href="/books/{{book.id}}/delete" class="btn btn-danger btn-sm">
-    <i class="glyphicon glyphicon-trash"></i>
-    Delete book
-  </a>
-</div>
+{# Deleting changes data, so the button sends a POST request. #}
+<form method="POST" action="/books/{{book.id}}/delete">
+  <div class="btn-group">
+    <a href="/books/{{book.id}}/edit" class="btn btn-primary btn-sm">
+      <i class="glyphicon glyphicon-edit"></i>
+      Edit book
+    </a>
+    <button type="submit" class="btn btn-danger btn-sm">
+      <i class="glyphicon glyphicon-trash"></i>
+      Delete book
+    </button>
+  </div>
+</form>
 
 <div class="media">
   {# [START book_image] #}
