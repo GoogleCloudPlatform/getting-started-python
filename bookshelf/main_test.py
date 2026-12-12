@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from io import BytesIO
 import os
 import re
 
@@ -19,7 +20,6 @@ import google.auth
 import main
 import pytest
 import requests
-from six import BytesIO
 
 
 credentials, project_id = google.auth.default()

@@ -1,0 +1,17 @@
+# Files that are not uploaded when the app is deployed from source.
+.gcloudignore
+README.md
+
+# Tests, and files that only the tests use.
+*_test.py
+conftest.py
+requirements-test.txt
+images/
+
+# Files that running the app or the tests locally can create.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+env/
+venv/
+.venv/

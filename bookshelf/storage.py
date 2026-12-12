@@ -12,14 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import absolute_import
-
 import datetime
 import os
 
 from flask import current_app
 from google.cloud import storage
-import six
 from werkzeug.exceptions import BadRequest
 from werkzeug.utils import secure_filename
 
@@ -68,8 +65,5 @@ def upload_file(file_stream, filename, content_type):
 
     url = blob.public_url
     # [END bookshelf_cloud_storage_client]
-
-    if isinstance(url, six.binary_type):
-        url = url.decode('utf-8')
 
     return url
