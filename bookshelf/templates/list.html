@@ -50,10 +50,10 @@
 <p>No books found</p>
 {% endfor %}
 
-{% if last_title %}
+{% if next_page_token %}
 <nav>
   <ul class="pager">
-    <li><a href="?start_after={{last_title}}">More</a></li>
+    <li><a href="?page_token={{next_page_token|urlencode}}">More</a></li>
   </ul>
 </nav>
 {% endif %}

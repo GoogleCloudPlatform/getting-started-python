@@ -14,15 +14,24 @@
 
 import logging
 import os
+import re
 import secrets
 
 import firestore
 from flask import current_app, flash, Flask, redirect, render_template
-from flask import request, url_for
+from flask import request, Response
 from google.cloud import error_reporting
 import google.cloud.logging
 from markupsafe import Markup
 import storage
+
+# The number of books on one page of the list.
+PAGE_SIZE = 10
+
+# Firestore generates document IDs from letters and digits, and accepts IDs
+# of up to 1,500 bytes. Matching that here keeps other characters, and IDs
+# that Firestore would refuse, out of document paths.
+BOOK_ID = re.compile(r'[A-Za-z0-9]{1,1500}')
 
 
 # [START upload_image_file]
@@ -71,17 +80,39 @@ if not app.testing:
     client.setup_logging()
 
 
+def text(message: str, status: int) -> Response:
+    """Returns a plain text response."""
+    return Response(message, status=status, mimetype='text/plain')
+
+
+def find_book(book_id: str) -> dict | None:
+    """Returns the book with this ID, or None if there is none."""
+    if not BOOK_ID.fullmatch(book_id):
+        return None
+    return firestore.read(book_id)
+
+
 @app.route('/')
 def list():
-    start_after = request.args.get('start_after', None)
-    books, last_title = firestore.next_page(start_after=start_after)
+    # The page token is the ID of the last book on the previous page.
+    token = request.args.get('page_token', '')
+    after_book_id = token if BOOK_ID.fullmatch(token) else None
 
-    return render_template('list.html', books=books, last_title=last_title)
+    books = firestore.next_page(limit=PAGE_SIZE, after_book_id=after_book_id)
+
+    # A full page means there might be more books after the last one.
+    next_page_token = books[-1]['id'] if len(books) == PAGE_SIZE else None
+
+    return render_template(
+        'list.html', books=books, next_page_token=next_page_token)
 
 
 @app.route('/books/<book_id>')
-def view(book_id):
-    book = firestore.read(book_id)
+def view(book_id: str):
+    book = find_book(book_id)
+    if book is None:
+        return text('Book not found.', 404)
+
     return render_template('view.html', book=book)
 
 
@@ -90,22 +121,29 @@ def add():
     if request.method == 'POST':
         data = request.form.to_dict(flat=True)
 
+        # Store every book field, so that each book document has the same
+        # shape.
+        for field in firestore.TEXT_FIELDS:
+            data.setdefault(field, '')
+
         # If an image was uploaded, update the data to point to the new image.
         image_url = upload_image_file(request.files.get('image'))
 
         if image_url:
             data['imageUrl'] = image_url
 
-        book = firestore.create(data)
+        book_id = firestore.create(data)
 
-        return redirect(url_for('.view', book_id=book['id']))
+        return redirect(f'/books/{book_id}')
 
     return render_template('form.html', action='Add', book={})
 
 
 @app.route('/books/<book_id>/edit', methods=['GET', 'POST'])
-def edit(book_id):
-    book = firestore.read(book_id)
+def edit(book_id: str):
+    book = find_book(book_id)
+    if book is None:
+        return text('Book not found.', 404)
 
     if request.method == 'POST':
         data = request.form.to_dict(flat=True)
@@ -116,17 +154,22 @@ def edit(book_id):
         if image_url:
             data['imageUrl'] = image_url
 
-        book = firestore.update(data, book_id)
+        # Fields missing from the form keep their stored values.
+        firestore.update(book['id'], data)
 
-        return redirect(url_for('.view', book_id=book['id']))
+        return redirect(f"/books/{book['id']}")
 
     return render_template('form.html', action='Edit', book=book)
 
 
 @app.route('/books/<book_id>/delete')
-def delete(book_id):
-    firestore.delete(book_id)
-    return redirect(url_for('.list'))
+def delete(book_id: str):
+    book = find_book(book_id)
+    if book is None:
+        return text('Book not found.', 404)
+
+    firestore.delete(book['id'])
+    return redirect('/')
 
 
 @app.route('/logs')
@@ -134,7 +177,7 @@ def logs():
     logging.info('Hey, you triggered a custom log entry. Good job!')
     flash(Markup('''You triggered a custom log entry. You can view it in the
         <a href="https://console.cloud.google.com/logs">Cloud Console</a>'''))
-    return redirect(url_for('.list'))
+    return redirect('/')
 
 
 @app.route('/errors')

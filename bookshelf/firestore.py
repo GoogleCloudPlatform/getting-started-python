@@ -12,58 +12,86 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Reads and writes books in a Firestore collection."""
+
+import os
+
 # [START bookshelf_firestore_client_import]
 from google.cloud import firestore
 # [END bookshelf_firestore_client_import]
 
+# The project that holds the database. When GOOGLE_CLOUD_PROJECT is not set,
+# the client library finds the project from the environment.
+PROJECT_ID = os.environ.get('GOOGLE_CLOUD_PROJECT') or None
+DATABASE_ID = os.environ.get('FIRESTORE_DATABASE') or '(default)'
+COLLECTION_NAME = os.environ.get('FIRESTORE_COLLECTION') or 'books'
 
-def document_to_dict(doc):
+# The fields of a book document that hold text.
+TEXT_FIELDS = ('title', 'author', 'published_date', 'description')
+
+
+def _collection() -> firestore.CollectionReference:
+    db = firestore.Client(project=PROJECT_ID, database=DATABASE_ID)
+    return db.collection(COLLECTION_NAME)
+
+
+def document_to_dict(doc: firestore.DocumentSnapshot) -> dict | None:
+    """Returns the book in a document, or None if the document is missing."""
     if not doc.exists:
         return None
-    doc_dict = doc.to_dict()
-    doc_dict['id'] = doc.id
-    return doc_dict
+
+    # A document only has the fields that were written to it, so fall back
+    # when a field is missing or is not text.
+    data = doc.to_dict()
+    book = {'id': doc.id, 'imageUrl': data.get('imageUrl')}
+    for field in TEXT_FIELDS:
+        value = data.get(field)
+        book[field] = value if isinstance(value, str) else ''
+    return book
 
 
-def next_page(limit=10, start_after=None):
-    db = firestore.Client()
+def next_page(
+        limit: int = 10, after_book_id: str | None = None) -> list[dict]:
+    """Returns up to `limit` books in title order.
 
-    query = db.collection(u'Book').limit(limit).order_by(u'title')
+    Args:
+        limit: The largest number of books to return.
+        after_book_id: Start after the book with this ID, to get the next
+            page of the list.
+    """
+    collection = _collection()
+    query = collection.order_by('title').limit(limit)
 
-    if start_after:
-        # Construct a new query starting at this document.
-        query = query.start_after({u'title': start_after})
+    if after_book_id:
+        last_book = collection.document(after_book_id).get()
+        if last_book.exists:
+            query = query.start_after(last_book)
 
-    docs = query.stream()
-    docs = list(map(document_to_dict, docs))
-
-    last_title = None
-    if limit == len(docs):
-        # Get the last document from the results and set as the last title.
-        last_title = docs[-1][u'title']
-    return docs, last_title
+    return [document_to_dict(doc) for doc in query.stream()]
 
 
-def read(book_id):
+def read(book_id: str) -> dict | None:
+    """Returns the book with this ID, or None if there is none."""
     # [START bookshelf_firestore_client]
-    db = firestore.Client()
-    book_ref = db.collection(u'Book').document(book_id)
+    db = firestore.Client(project=PROJECT_ID, database=DATABASE_ID)
+    book_ref = db.collection(COLLECTION_NAME).document(book_id)
     snapshot = book_ref.get()
     # [END bookshelf_firestore_client]
     return document_to_dict(snapshot)
 
 
-def update(data, book_id=None):
-    db = firestore.Client()
-    book_ref = db.collection(u'Book').document(book_id)
+def create(data: dict[str, str]) -> str:
+    """Creates a book from field names and values, and returns its ID."""
+    book_ref = _collection().document()
     book_ref.set(data)
-    return document_to_dict(book_ref.get())
+    return book_ref.id
 
 
-create = update
+def update(book_id: str, data: dict[str, str]) -> None:
+    """Changes the given fields of a book and keeps its other fields."""
+    if data:
+        _collection().document(book_id).set(data, merge=True)
 
 
-def delete(id):
-    db = firestore.Client()
-    book_ref = db.collection(u'Book').document(id)
-    book_ref.delete()
+def delete(book_id: str) -> None:
+    _collection().document(book_id).delete()
