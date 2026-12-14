@@ -1,0 +1,98 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: CI Python
+
+# This workflow covers only the samples listed in SAMPLES. To add a
+# sample, add its directory to both path lists and to SAMPLES, and add its
+# test files to CREDENTIAL_FREE_TESTS. The steps are in .github/scripts.
+on:
+  pull_request:
+    paths:
+      - "bookshelf/**"
+      - "pytest.ini"
+      - ".github/scripts/**"
+      - ".github/workflows/ci-python.yml"
+  push:
+    branches: [main]
+    paths:
+      - "bookshelf/**"
+      - "pytest.ini"
+      - ".github/scripts/**"
+      - ".github/workflows/ci-python.yml"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Cancel superseded runs on a pull request. Do not cancel a run on main that
+  # has started.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.12"
+  # Tool versions. Dependency update bots do not change these, so update them
+  # by hand.
+  FLAKE8_VERSION: "7.5.0"
+  FLAKE8_IMPORT_ORDER_VERSION: "0.19.2"
+  PYTEST_VERSION: "9.2.0"
+  # Sample directories that this workflow covers, separated by spaces. Names
+  # in these two lists cannot contain spaces.
+  SAMPLES: >-
+    bookshelf
+  # Test files in those samples that run without Google Cloud credentials,
+  # separated by spaces.
+  CREDENTIAL_FREE_TESTS: >-
+    bookshelf/error_handler_test.py
+
+jobs:
+  lint:
+    name: Lint (flake8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Lint with flake8
+        run: .github/scripts/lint-samples.sh
+
+  test:
+    name: Test (no credentials)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Run the tests that need no credentials
+        run: .github/scripts/test-samples.sh
