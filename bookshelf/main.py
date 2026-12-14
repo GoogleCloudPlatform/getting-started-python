@@ -47,7 +47,17 @@ BOOK_ID = re.compile(r'[A-Za-z0-9]{1,1500}')
 # Request methods that only read data.
 SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS')
 
-app = Flask(__name__)
+
+class BookshelfApp(Flask):
+    """A Flask app that reports each unhandled exception once."""
+
+    def log_exception(self, exc_info):
+        # Flask logs the exception here as plain text. The 500 handler in
+        # this file writes the error report, so a second log is not needed.
+        pass
+
+
+app = BookshelfApp(__name__)
 
 # Refuse a request that says it is larger than this, before reading it.
 app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024

@@ -75,6 +75,16 @@ def test_unhandled_exception_returns_fixed_message(client, capsys):
     assert entry['context']['httpRequest']['url'] == 'http://localhost/errors'
 
 
+def test_unhandled_exception_is_logged_once(client, capsys, caplog):
+    response = client.get('/errors')
+
+    assert response.status_code == 500
+    # The error report is the only thing written. A second, plain text log
+    # of the same exception would count as a second error.
+    assert len(log_entries(capsys)) == 1
+    assert caplog.records == []
+
+
 def test_expected_responses_are_not_reported(client, capsys):
     assert client.get('/books/not-an-id').status_code == 404
     assert client.get('/no-such-page').status_code == 404
