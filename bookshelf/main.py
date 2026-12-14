@@ -190,10 +190,13 @@ def list():
     token = request.args.get('page_token', '')
     after_book_id = token if BOOK_ID.fullmatch(token) else None
 
-    books = firestore.next_page(limit=PAGE_SIZE, after_book_id=after_book_id)
-
-    # A full page means there might be more books after the last one.
-    next_page_token = books[-1]['id'] if len(books) == PAGE_SIZE else None
+    # Ask for one book more than a page holds, to learn whether there is a
+    # next page.
+    books = firestore.next_page(
+        limit=PAGE_SIZE + 1, after_book_id=after_book_id)
+    has_more = len(books) > PAGE_SIZE
+    books = books[:PAGE_SIZE]
+    next_page_token = books[-1]['id'] if has_more else None
 
     return render_template(
         'list.html', books=books, next_page_token=next_page_token)

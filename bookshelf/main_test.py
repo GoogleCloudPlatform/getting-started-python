@@ -265,6 +265,41 @@ def test_list_pages_through_the_books(client, books):
     books.collection.order_by.assert_called_with('title')
 
 
+def test_cover_images_have_alternative_text(client):
+    book_id = add_book(
+        client, {'title': 'A "quoted" title'},
+        ('cover.png', 'image/png', PNG))
+
+    # The book page describes the cover with the title, escaped.
+    book_page = client.get(f'/books/{book_id}').get_data(as_text=True)
+    assert (f'<img class="book-image" src="/books/{book_id}/image" '
+            'alt="A &#34;quoted&#34; title">') in book_page
+
+    # In the list, the link already has the title as text, so the cover's
+    # alternative text is empty.
+    list_page = client.get('/').get_data(as_text=True)
+    assert f'<img src="/books/{book_id}/image" alt="">' in list_page
+
+
+@pytest.mark.parametrize('count', [10, 20])
+def test_list_has_no_more_link_after_the_last_book(client, books, count):
+    # The number of books is an exact number of full pages.
+    for number in range(count):
+        add_book(client, {'title': f'Paging {number:02d}'})
+
+    pages = 0
+    path = '/'
+    while path is not None and pages < 20:
+        body = client.get(path).get_data(as_text=True)
+        pages += 1
+        assert len(re.findall(r'<h4>Paging \d\d</h4>', body)) == 10
+        assert 'No books found' not in body
+        more = re.search(r'href="\?page_token=([A-Za-z0-9]+)">More', body)
+        path = f'/?page_token={more.group(1)}' if more else None
+
+    assert pages == count // 10
+
+
 def test_list_does_not_skip_books_with_the_same_title(client, books):
     for _ in range(11):
         add_book(client, {'title': 'Same title'})

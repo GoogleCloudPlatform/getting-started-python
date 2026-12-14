@@ -38,7 +38,7 @@
   {# [START book_image] #}
   {% if book.image_object_name %}
   <div class="media-left">
-    <img class="book-image" src="/books/{{book.id}}/image">
+    <img class="book-image" src="/books/{{book.id}}/image" alt="{{book.title}}">
   </div>
   {% endif %}
   {# [END book_image] #}
