@@ -67,8 +67,12 @@ app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024
 app.config['PROPAGATE_EXCEPTIONS'] = False
 
 
-class InvalidForm(ValueError):
+class UnsupportedField(ValueError):
     """A submitted form that has something other than the book fields."""
+
+
+class FieldTooLong(ValueError):
+    """A submitted form with more text in a field than the app accepts."""
 
 
 def text(message: str, status: int) -> Response:
@@ -148,14 +152,15 @@ def book_fields() -> dict[str, str]:
     cover's object.
 
     Raises:
-        InvalidForm: If the form has anything else.
+        UnsupportedField: If the form has anything else.
+        FieldTooLong: If a field has too much text.
     """
     fields = {}
     for name, values in request.form.lists():
         if name not in FIELD_LIMITS or len(values) != 1:
-            raise InvalidForm('Unsupported form field.')
+            raise UnsupportedField()
         if len(values[0].encode('utf-8')) > FIELD_LIMITS[name]:
-            raise InvalidForm('A form field is too long.')
+            raise FieldTooLong()
         fields[name] = values[0]
     return fields
 
@@ -223,11 +228,10 @@ def image(book_id: str):
 @app.route('/books/add', methods=['GET', 'POST'])
 def add():
     if request.method == 'POST':
-        try:
-            data = book_fields()
-            object_name = upload_image_file()
-        except (InvalidForm, storage.InvalidUpload) as e:
-            return text(str(e), 400)
+        # A form or a file that the app does not accept raises an exception,
+        # which one of the 400 handlers in this file answers.
+        data = book_fields()
+        object_name = upload_image_file()
 
         # Store every book field, so that each book document has the same
         # shape.
@@ -250,11 +254,10 @@ def edit(book_id: str):
         return text('Book not found.', 404)
 
     if request.method == 'POST':
-        try:
-            data = book_fields()
-            object_name = upload_image_file()
-        except (InvalidForm, storage.InvalidUpload) as e:
-            return text(str(e), 400)
+        # A form or a file that the app does not accept raises an exception,
+        # which one of the 400 handlers in this file answers.
+        data = book_fields()
+        object_name = upload_image_file()
 
         if object_name:
             data[firestore.COVER_FIELD] = object_name
@@ -298,6 +301,23 @@ def logs():
 def errors():
     """Raises an exception, to show how errors are reported."""
     raise Exception('This is an intentional exception.')
+
+
+# The responses to a refused form are fixed messages. They do not use the
+# text of the exception.
+@app.errorhandler(UnsupportedField)
+def unsupported_field(e):
+    return text('Unsupported form field.', 400)
+
+
+@app.errorhandler(FieldTooLong)
+def field_too_long(e):
+    return text('A form field is too long.', 400)
+
+
+@app.errorhandler(storage.InvalidUpload)
+def invalid_upload(e):
+    return text('Invalid image upload.', 400)
 
 
 @app.errorhandler(500)
