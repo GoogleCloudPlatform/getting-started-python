@@ -14,36 +14,26 @@
 
 """Tests for the 500 error handler.
 
-These tests replace the Cloud Logging and Error Reporting clients, so they
-run without Google Cloud credentials.
+These tests run without Google Cloud credentials.
 """
 
-from unittest import mock
+import importlib
+import json
 
-import google.cloud.logging
 import pytest
-from werkzeug.test import Client
+
+REPORTED_ERROR_EVENT = (
+    'type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.'
+    'ReportedErrorEvent')
 
 
-@pytest.fixture
-def main_module():
-    # main.py creates a Cloud Logging client when it is imported. Replace the
-    # client class so that the import does not need credentials.
-    with mock.patch.object(
-            google.cloud.logging, 'Client', autospec=True, spec_set=True):
-        import main
-    return main
+def log_entries(capsys):
+    """Returns the JSON objects among the lines written to stderr."""
+    lines = capsys.readouterr().err.splitlines()
+    return [json.loads(line) for line in lines if line.startswith('{')]
 
 
-@pytest.fixture
-def error_client(main_module):
-    with mock.patch.object(
-            main_module.error_reporting, 'Client', autospec=True,
-            spec_set=True) as client_cls:
-        yield client_cls.return_value
-
-
-def test_server_error_omits_exception_text(main_module, error_client):
+def test_server_error_omits_exception_text(main_module):
     markup = '<img src=x onerror=alert(1)>'
 
     with main_module.app.test_request_context('/'):
@@ -54,23 +44,82 @@ def test_server_error_omits_exception_text(main_module, error_client):
     assert 'An internal error occurred' in body
 
 
-def test_server_error_reports_exception(main_module, error_client):
+def test_server_error_reports_exception(main_module, capsys):
     with main_module.app.test_request_context('/books/example-book-id'):
         main_module.server_error(Exception('example failure'))
 
-    error_client.report_exception.assert_called_once()
-    http_context = error_client.report_exception.call_args.kwargs[
-        'http_context']
-    assert http_context.url == 'http://localhost/books/example-book-id'
+    entry, = log_entries(capsys)
+    assert entry['severity'] == 'ERROR'
+    assert entry['@type'] == REPORTED_ERROR_EVENT
+    assert 'Exception: example failure' in entry['message']
+    assert entry['context']['httpRequest'] == {
+        'method': 'GET',
+        'url': 'http://localhost/books/example-book-id',
+    }
 
 
-def test_unhandled_exception_returns_fixed_message(main_module, error_client):
-    # Flask's own test client reads werkzeug.__version__, which Werkzeug 3
-    # no longer has. Werkzeug's client works with both.
-    response = Client(main_module.app).get('/errors')
+def test_unhandled_exception_returns_fixed_message(client, capsys):
+    response = client.get('/errors')
 
     assert response.status_code == 500
     body = response.get_data(as_text=True)
     assert body == 'An internal error occurred. See logs for full stacktrace.'
     assert 'intentional exception' not in body
-    error_client.report_exception.assert_called_once()
+    assert 'Traceback' not in body
+
+    entry, = log_entries(capsys)
+    assert entry['severity'] == 'ERROR'
+    assert entry['@type'] == REPORTED_ERROR_EVENT
+    assert entry['message'].startswith('Traceback (most recent call last):')
+    assert 'Exception: This is an intentional exception.' in entry['message']
+    assert entry['context']['httpRequest']['url'] == 'http://localhost/errors'
+
+
+def test_unhandled_exception_is_logged_once(client, capsys, caplog):
+    response = client.get('/errors')
+
+    assert response.status_code == 500
+    # The error report is the only thing written. A second, plain text log
+    # of the same exception would count as a second error.
+    assert len(log_entries(capsys)) == 1
+    assert caplog.records == []
+
+
+def test_expected_responses_are_not_reported(client, capsys):
+    assert client.get('/books/not-an-id').status_code == 404
+    assert client.get('/no-such-page').status_code == 404
+    assert client.post('/logs').status_code == 405
+
+    assert log_entries(capsys) == []
+
+
+def check_errors_route_returns_the_fixed_message(app, capsys):
+    response = app.test_client().get('/errors')
+
+    assert response.status_code == 500
+    body = response.get_data(as_text=True)
+    assert body == 'An internal error occurred. See logs for full stacktrace.'
+
+    # The exception is still reported.
+    entry, = log_entries(capsys)
+    assert entry['@type'] == REPORTED_ERROR_EVENT
+    assert 'Exception: This is an intentional exception.' in entry['message']
+
+
+@pytest.mark.parametrize('mode', ['debug', 'testing'])
+def test_debug_and_testing_modes_keep_the_fixed_message(
+        main_module, capsys, mode):
+    # In these modes Flask passes an unhandled exception on, to a debugger
+    # that shows it, unless the app turns that off.
+    setattr(main_module.app, mode, True)
+
+    check_errors_route_returns_the_fixed_message(main_module.app, capsys)
+
+
+def test_flask_debug_variable_keeps_the_fixed_message(
+        main_module, monkeypatch, capsys):
+    monkeypatch.setenv('FLASK_DEBUG', '1')
+    importlib.reload(main_module)
+    assert main_module.app.debug
+
+    check_errors_route_returns_the_fixed_message(main_module.app, capsys)

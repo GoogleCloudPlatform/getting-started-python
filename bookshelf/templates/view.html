@@ -20,31 +20,32 @@
 
 <h3>Book</h3>
 
-<div class="btn-group">
-  <a href="/books/{{book.id}}/edit" class="btn btn-primary btn-sm">
-    <i class="glyphicon glyphicon-edit"></i>
-    Edit book
-  </a>
-  <a href="/books/{{book.id}}/delete" class="btn btn-danger btn-sm">
-    <i class="glyphicon glyphicon-trash"></i>
-    Delete book
-  </a>
-</div>
+{# Deleting changes data, so the button sends a POST request. #}
+<form method="POST" action="/books/{{book.id}}/delete">
+  <div class="btn-group">
+    <a href="/books/{{book.id}}/edit" class="btn btn-primary btn-sm">
+      <i class="glyphicon glyphicon-edit"></i>
+      Edit book
+    </a>
+    <button type="submit" class="btn btn-danger btn-sm">
+      <i class="glyphicon glyphicon-trash"></i>
+      Delete book
+    </button>
+  </div>
+</form>
 
 <div class="media">
   {# [START book_image] #}
+  {% if book.image_object_name %}
   <div class="media-left">
-    {% if book.imageUrl %}
-      <img class="book-image" src="{{book.imageUrl}}">
-    {% else %}
-      <img class="book-image" src="https://placekitten.com/g/128/192">
-    {% endif %}
+    <img class="book-image" src="/books/{{book.id}}/image" alt="{{book.title}}">
   </div>
+  {% endif %}
   {# [END book_image] #}
   <div class="media-body">
     <h4 class="book-title">
       {{book.title}}
-      <small>{{book.publishedDate}}</small>
+      <small>{{book.published_date}}</small>
     </h4>
     <h5 class="book-author">By {{book.author|default('Unknown', True)}}</h5>
     <p class="book-description">{{book.description}}</p>

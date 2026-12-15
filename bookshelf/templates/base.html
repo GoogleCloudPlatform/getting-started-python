@@ -19,7 +19,9 @@
     <title>Bookshelf - Python on Google Cloud Platform</title>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="//maxcdn.bootstrapcdn.com/bootstrap/3.3.2/css/bootstrap.min.css">
+    {# Bootstrap is a third-party library. The integrity value makes the
+       browser refuse the file if its contents change. #}
+    <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.2/css/bootstrap.min.css" integrity="sha384-Tfj13fqQQqqzQFuaZ81WDzmmOU610WeS08VMuHmElK5oI2f7NwojuL6VupYXR/jK" crossorigin="anonymous">
   </head>
   <body>
     <div class="navbar navbar-default">
@@ -35,6 +37,5 @@
     <div class="container">
       {% block content %}{% endblock %}
     </div>
-    {{user}}
   </body>
 </html>

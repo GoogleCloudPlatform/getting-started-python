@@ -12,64 +12,140 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import absolute_import
+"""Keeps cover images in a private Cloud Storage bucket.
 
-import datetime
+Only the app reads from the bucket. Browsers get a cover from the app, not
+from Cloud Storage.
+"""
+
 import os
+import re
+import secrets
 
-from flask import current_app
+from google.api_core import exceptions
 from google.cloud import storage
-import six
-from werkzeug.exceptions import BadRequest
-from werkzeug.utils import secure_filename
+
+# The project that holds the bucket. When GOOGLE_CLOUD_PROJECT is not set,
+# the client library finds the project from the environment.
+PROJECT_ID = os.environ.get('GOOGLE_CLOUD_PROJECT')
+
+# The largest cover the app accepts, in bytes.
+MAX_BYTES = 2 * 1024 * 1024
+
+# The image types the app accepts, and the extension stored for each.
+EXTENSIONS = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+}
+
+# The names that upload_file() gives to objects.
+_OBJECT_NAME = re.compile(r'[0-9a-f]{32}\.([a-z]+)')
 
 
-def _check_extension(filename, allowed_extensions):
-    file, ext = os.path.splitext(filename)
-    if (ext.replace('.', '') not in allowed_extensions):
-        raise BadRequest(
-            '{0} has an invalid name or extension'.format(filename))
+class InvalidUpload(ValueError):
+    """An upload that is not an acceptable cover image."""
 
 
-def _safe_filename(filename):
-    """
-    Generates a safe filename that is unlikely to collide with existing
-    objects in Google Cloud Storage.
+def _detect_type(contents: bytes) -> str | None:
+    """Returns the image type that the first bytes of a file identify."""
+    if contents.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if contents.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    if contents.startswith((b'GIF87a', b'GIF89a')):
+        return 'image/gif'
+    if contents[:4] == b'RIFF' and contents[8:12] == b'WEBP':
+        return 'image/webp'
+    return None
 
-    ``filename.ext`` is transformed into ``filename-YYYY-MM-DD-HHMMSS.ext``
-    """
-    filename = secure_filename(filename)
-    date = datetime.datetime.utcnow().strftime("%Y-%m-%d-%H%M%S")
-    basename, extension = filename.rsplit('.', 1)
-    return "{0}-{1}.{2}".format(basename, date, extension)
 
-
-def upload_file(file_stream, filename, content_type):
-    """
-    Uploads a file to a given Cloud Storage bucket and returns the public url
-    to the new object.
-    """
-    _check_extension(filename, current_app.config['ALLOWED_EXTENSIONS'])
-    filename = _safe_filename(filename)
-
-    bucketname = os.getenv('GOOGLE_STORAGE_BUCKET') or os.getenv(
-        'GOOGLE_CLOUD_PROJECT') + '_bucket'
-
+def _bucket() -> storage.Bucket:
+    """Returns the bucket that holds the covers."""
     # [START bookshelf_cloud_storage_client]
-    client = storage.Client()
-    bucket = client.bucket(bucketname)
-    blob = bucket.blob(filename)
-
-    blob.upload_from_string(
-        file_stream,
-        content_type=content_type)
-    # Ensure the file is publicly readable.
-    blob.make_public()
-
-    url = blob.public_url
+    if PROJECT_ID:
+        client = storage.Client(project=PROJECT_ID)
+    else:
+        # The client library finds the project from the environment.
+        client = storage.Client()
+    bucket_id = f'{client.project}_bucket'
+    bucket = client.bucket(bucket_id)
     # [END bookshelf_cloud_storage_client]
+    return bucket
 
-    if isinstance(url, six.binary_type):
-        url = url.decode('utf-8')
 
-    return url
+def upload_file(contents: bytes) -> str:
+    """Stores an image and returns the name of the new object.
+
+    Args:
+        contents: The bytes of the uploaded file.
+
+    Raises:
+        InvalidUpload: If the file is not an acceptable image.
+    """
+    if len(contents) > MAX_BYTES:
+        raise InvalidUpload('Invalid image upload.')
+
+    # Detect the type from the file's contents. The name and type sent by
+    # the browser are chosen by the visitor and cannot be trusted.
+    content_type = _detect_type(contents)
+    if content_type is None:
+        raise InvalidUpload('Invalid image upload.')
+
+    # Choose the object name on the server so that an upload can never
+    # overwrite another object in the bucket.
+    object_name = f'{secrets.token_hex(16)}.{EXTENSIONS[content_type]}'
+
+    blob = _bucket().blob(object_name)
+
+    # The object stays private. The app sends it to the browser.
+    blob.upload_from_string(contents, content_type=content_type)
+
+    return object_name
+
+
+def content_type(object_name: str) -> str | None:
+    """Returns the content type of a stored cover.
+
+    Returns None if the object name is not one that upload_file() creates.
+    The extension was chosen from the image's detected type when the cover
+    was stored, so it gives the type without a request to Cloud Storage.
+    """
+    match = _OBJECT_NAME.fullmatch(object_name)
+    if not match:
+        return None
+    for image_type, extension in EXTENSIONS.items():
+        if extension == match.group(1):
+            return image_type
+    return None
+
+
+def read_file(object_name: str) -> bytes | None:
+    """Returns the bytes of a stored cover.
+
+    Returns None if the object is gone or the name is not one that
+    upload_file() creates.
+    """
+    if content_type(object_name) is None:
+        return None
+    try:
+        return _bucket().blob(object_name).download_as_bytes()
+    except exceptions.NotFound:
+        return None
+
+
+def delete_file(object_name: str) -> None:
+    """Deletes a stored cover.
+
+    A name that upload_file() does not create is left alone. A book document
+    that was changed outside the app to name some other object in the bucket
+    cannot make the app delete that object.
+    """
+    if content_type(object_name) is None:
+        return
+    try:
+        _bucket().blob(object_name).delete()
+    except exceptions.NotFound:
+        # The object is already gone.
+        pass
